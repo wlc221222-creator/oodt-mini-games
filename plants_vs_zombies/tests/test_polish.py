@@ -94,6 +94,9 @@ def main():
                 g.handle_event(pygame.event.Event(pygame.WINDOWFOCUSLOST))
                 finger(pygame.FINGERUP, (400, 450))
                 assert g.drag_kind is None and len(g.plants) == 1
+                assert g.state == 'paused'
+                g.handle_event(pygame.event.Event(pygame.WINDOWFOCUSGAINED))
+                g.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN))
                 g.suns = [Sun(500, 350, 25, falls=False)]
                 finger(pygame.FINGERDOWN, (500, 350))
                 finger(pygame.FINGERUP, (500, 350))

@@ -334,6 +334,8 @@ class GardenUI:
             label = "全部关卡通关！可返回地图重玩"
         self.text(label, (478, 420), 19, (145, 83, 33), bold=True)
         hint = "奖励已保存 · 点击下一关继续" if following < len(C.LEVELS) else "奖励已保存 · 返回地图可试用"
+        if g.storage_issue:
+            hint = '奖励暂留在内存 · 请点击下方重试保存'
         self.text(hint, (478, 452), 14, GREEN)
 
     def draw_wave(self):
@@ -376,6 +378,26 @@ class GardenUI:
         rect = pygame.Rect(17, 66, 43, 17)
         pygame.draw.rect(self.canvas, (234, 233, 171), rect)
         self.text(self.game.sun, rect.center, 16, (61, 55, 34), bold=True)
+
+    def draw_wave_warning(self):
+        timer = self.game.wave_warning_timer
+        if timer <= 0:
+            return
+        key = 'huge_wave_warning'
+        if key not in self.images:
+            image = pygame.Surface((650, 156), pygame.SRCALPHA)
+            font = self.font(51, True)
+            for line, y in (('一大波僵尸', 42), ('即将来袭！', 109)):
+                ink = font.render(line, True, (226, 34, 26))
+                stroke = font.render(line, True, (27, 10, 7))
+                rect = ink.get_rect(center=(325, y))
+                for dx in range(-3, 4):
+                    for dy in range(-3, 4):
+                        image.blit(stroke, rect.move(dx, dy))
+                image.blit(ink, rect)
+            self.images[key] = image
+        image = pygame.transform.rotozoom(self.images[key], 0, 1 + .025 * math.sin((3-timer) * 8))
+        self.canvas.blit(image, image.get_rect(center=(400, 290)))
 
     def draw_shop(self):
         g = self.game

@@ -29,7 +29,8 @@ def _region(points):
 BOUNDS, MASKS = zip(*(_region(points) for points in REGIONS))
 REGION_INDEX = {tuple(rect): i for i, rect in enumerate(BOUNDS)}
 
-FULLSCREEN = pygame.Rect(298, 276, 204, 48)
+FULLSCREEN = pygame.Rect(298, 241, 204, 38)
+VOLUME_TRACKS = (pygame.Rect(334, 321, 150, 10), pygame.Rect(334, 386, 150, 10))
 DONE = pygame.Rect(259, 438, 282, 64)
 INTRO_SECONDS = 1.35
 HAND_FPS = 30
@@ -124,13 +125,21 @@ def draw_settings(ui):
         _at(ui.canvas, back, (400, 292))
     else:
         ui.panel(pygame.Rect(222, 82, 356, 421), 'stone')
-    ui.text('游戏设置', (400, 212), 30, bold=True, outline=(31, 29, 39))
+    ui.text('游戏设置', (400, 199), 30, bold=True, outline=(31, 29, 39))
     mark = ui.game.assets.misc('selector_check_on' if ui.game.fullscreen else 'selector_check_off')
     if mark:
         ui.canvas.blit(mark, (FULLSCREEN.x + 14, FULLSCREEN.y + 4))
     ui.text('全屏显示', (424, FULLSCREEN.centery), 23, bold=True,
             color=(244, 230, 155) if ui.hover(FULLSCREEN) else (216, 211, 178))
-    ui.text('F 切换显示模式', (400, 356), 15, (192, 191, 173))
+    for label, value, rect in zip(('音乐', '音效'),
+            (ui.game.audio.music_volume, ui.game.audio.effects_volume), VOLUME_TRACKS):
+        ui.text(label, (280, rect.centery), 19, (230, 220, 181), bold=True)
+        pygame.draw.rect(ui.canvas, (44, 43, 36), rect.inflate(2, 4), border_radius=5)
+        pygame.draw.rect(ui.canvas, (116, 136, 67), (rect.x, rect.y, round(value * rect.w), rect.h), border_radius=4)
+        pygame.draw.circle(ui.canvas, (236, 208, 132), (round(rect.x + value * rect.w), rect.centery), 8)
+        ui.text(f'{round(value * 100)}%', (521, rect.centery), 16, (230, 220, 181))
+    hint = '点击音量条调节 · 最左侧静音' if ui.game.audio.ready else '未检测到音频设备'
+    ui.text(hint, (400, 291), 13, (192, 191, 173))
     button = ui.game.assets.misc('selector_return')
     if button:
         ui.canvas.blit(ui.scaled(button, DONE.size), DONE)

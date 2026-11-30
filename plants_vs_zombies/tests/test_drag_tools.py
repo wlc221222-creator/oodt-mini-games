@@ -104,6 +104,10 @@ def main():
                     event(pygame.MOUSEBUTTONUP, (target[0] + 80, target[1]))
                     assert g.drag_kind is None and g.selected is None and neighbor.alive
                     assert before == (g.sun, g.cooldowns)
+                    if cancel == 'focus':
+                        assert g.state == 'paused'
+                        g.handle_event(pygame.event.Event(pygame.WINDOWFOCUSGAINED))
+                        key(pygame.K_RETURN)
             # Dropping a plant onto a sun plants; sun collection remains a click.
             event(pygame.MOUSEBUTTONDOWN, card)
             event(pygame.MOUSEBUTTONUP, target)

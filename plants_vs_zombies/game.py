@@ -21,6 +21,8 @@ import pygame
 import config as C
 import save as savegame
 import selector
+from audio import Audio
+from mowers import LawnMower
 from assets import get_assets
 from almanac import Almanac
 from seed_chooser import SeedChooser, packet_rect, bank_rect
@@ -93,12 +95,20 @@ class Game:
         self.chooser = SeedChooser(self)
         self.fullscreen = False
         self._load_progress()
+        settings = self.profile.get('audio', {})
+        if not isinstance(settings, dict):
+            settings = {}
+        self.audio = Audio(settings.get('music', .35), settings.get('effects', .7))
 
         self.reset()
 
     # ------------------------------------------------------------ progression
     def _load_progress(self) -> None:
         data = savegame.load()
+        self.profile = data
+        self.storage_issue = savegame.last_notice or savegame.last_error
+        loadouts = data.get('loadouts', {})
+        self.last_loadouts = loadouts if isinstance(loadouts, dict) else {}
         try:
             self.unlocked = max(0, min(int(data.get("unlocked", 0)), len(C.LEVELS) - 1))
         except (ValueError, TypeError):
@@ -117,8 +127,13 @@ class Game:
                 break
             self.unlocked = max(self.unlocked, min(index + 1, len(C.LEVELS) - 1))
 
-    def _save_progress(self) -> None:
-        savegame.save({"unlocked": self.unlocked, "plants": self.owned_plants})
+    def _save_progress(self) -> bool:
+        self.profile.update(unlocked=self.unlocked, plants=list(self.owned_plants),
+                            loadouts=self.last_loadouts,
+                            audio={'music': self.audio.music_volume, 'effects': self.audio.effects_volume})
+        saved = savegame.save(self.profile)
+        self.storage_issue = '' if saved else savegame.last_error
+        return saved
 
     def adventure_completed(self) -> bool:
         return (self.unlocked == len(C.LEVELS) - 1
@@ -166,6 +181,7 @@ class Game:
         self.level_index = 0
         self.level = C.LEVELS[0]
         self.rows = self.level["rows"]
+        self.mowers = [LawnMower(row) for row in range(self.rows)]
         self.sun = self.level["sun"]
         self.selected: Optional[str] = None
         self.drag_kind: Optional[str] = None
@@ -178,6 +194,7 @@ class Game:
         self.cooldowns: Dict[str, float] = {k: 0.0 for k in C.PLANTS}
         self.intro_elapsed = 0.0
         self.state = "menu"
+        self.focused = True
         self.mode = "adventure"      # adventure | select
         self.seeds: List[str] = []
         self.elapsed = 0.0
@@ -195,6 +212,7 @@ class Game:
         self.level_index = max(0, min(index, len(C.LEVELS) - 1))
         self.level = C.LEVELS[self.level_index]
         self.rows = self.level["rows"]
+        self.mowers = [LawnMower(row) for row in range(self.rows)]
         self.mode = mode
         self.plants = []
         self.zombies = []
@@ -220,8 +238,12 @@ class Game:
         self._load_wave(0)
         self.chooser.reset()
         self.state = "choosing"
-        self.seeds = [kind for kind in self.seeds
+        remembered = self.last_loadouts.get('night' if self.level['bg'] else 'day', [])
+        if not isinstance(remembered, list):
+            remembered = []
+        self.seeds = [kind for kind in (remembered or self.seeds)
                       if kind in self.available_plants()][:self.required_seeds()]
+        self.seeds = list(dict.fromkeys(self.seeds))
 
     @property
     def waves(self):
@@ -267,6 +289,8 @@ class Game:
             self.level_page = max(0, min(self.level_page + direction, (len(C.LEVELS) - 1) // 7))
 
     def _load_wave(self, index: int) -> None:
+        self.wave_announced = False
+        self.wave_warning_timer = 0.0
         if index >= len(self.waves):
             return
         # Authored lanes distinguish pincer attacks from concentrated pushes.
@@ -304,12 +328,21 @@ class Game:
     def spawn_sun(self, x: float, y: float, amount: int, falls: bool = True) -> None:
         self.suns.append(Sun(x, y, amount, falls=falls))
 
-    def on_zombie_reached_house(self) -> None:
+    def on_zombie_reached_house(self, row=None) -> bool:
+        if row is not None:
+            mower = self.mowers[row]
+            if not mower.spent and not mower.active:
+                mower.trigger(self)
+                return True
         self.cancel_drag()
         self.state = "lost"
+        self.audio.play('lose', .5)
+        return False
 
     # ---------------------------------------------------------------- update
     def update(self, dt: float) -> None:
+        self.audio.update(self.state, bool(self.level['bg']),
+                          self.state == 'paused' or self.almanac.opened or not self.focused)
         self.ui.update(dt)
         if self.state == "choosing" and not self.almanac.opened:
             self.chooser.update(dt)
@@ -338,6 +371,8 @@ class Game:
                 self.spawn_sun(x, -20, C.SKY_SUN_AMOUNT, falls=True)
 
         self._update_waves(dt)
+        for mower in self.mowers:
+            mower.update(dt, self)
 
         for group in (self.plants, self.zombies, self.projectiles,
                       self.suns, self.explosions, self.effects):
@@ -352,6 +387,18 @@ class Game:
         if self.wave_index >= len(self.waves):
             return
         self.wave_timer += dt
+        if self.spawn_queue:
+            first_delay = min(entry[1] for entry in self.spawn_queue)
+            if not self.wave_announced and self.wave_timer >= first_delay - 3.0:
+                self.wave_announced = True
+                self.wave_warning_timer = 3.0
+                self.wave_timer = min(self.wave_timer, first_delay - 3.0)
+                self.audio.play('wave', 0)
+                return
+            if self.wave_warning_timer > 0:
+                self.wave_warning_timer = max(0.0, self.wave_warning_timer - dt)
+                if self.wave_warning_timer > 0:
+                    return
         pending = []
         for kind, delay, row in self.spawn_queue:
             if self.wave_timer >= delay:
@@ -383,6 +430,7 @@ class Game:
         if self.state == "playing" and self.wave_index >= len(self.waves) and not self.zombies:
             self.cancel_drag()
             self.state = "won"
+            self.audio.play('win', .5)
             self._on_level_won()
 
     def _on_level_won(self) -> None:
@@ -457,6 +505,12 @@ class Game:
         if getattr(event, 'touch', False):
             return  # SDL's synthetic mouse copy of a finger event.
         self.ui.observe_input(event)
+        if event.type == pygame.WINDOWFOCUSGAINED:
+            self.focused = True
+        if self.storage_issue and event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            if pygame.Rect(658, 554, 130, 34).collidepoint(self._to_canvas(event.pos)):
+                self._save_progress()
+                return
         if event.type in (pygame.WINDOWFOCUSLOST, pygame.VIDEORESIZE):
             self.ui.touch_id = self.ui.touch_pos = None
         if self.state == 'menu' and not self.almanac.opened:
@@ -470,8 +524,13 @@ class Game:
                 if pressed is not None and pressed == selector.control_at(pos):
                     self._on_mode_click(pos)
                 return
-        if event.type == pygame.WINDOWFOCUSLOST:
+        if event.type in (pygame.WINDOWFOCUSLOST, pygame.WINDOWMINIMIZED):
+            self.focused = False
+            self.ui.touch_id = self.ui.touch_pos = None
+            self.ui.menu_press = self.ui.pointer_down = None
             self.cancel_drag()
+            if self.state == 'playing':
+                self.state = 'paused'
             return
         if event.type == pygame.VIDEORESIZE and not self.fullscreen:
             self.cancel_drag()
@@ -494,6 +553,15 @@ class Game:
                     self.toggle_fullscreen()
                 elif selector.DONE.collidepoint(pos):
                     self.state = "menu"
+                else:
+                    for index, rect in enumerate(selector.VOLUME_TRACKS):
+                        if rect.inflate(30, 22).collidepoint(pos):
+                            values = [self.audio.music_volume, self.audio.effects_volume]
+                            values[index] = max(0., min(1., (pos[0] - rect.x) / rect.w))
+                            self.audio.set_volumes(*values)
+                            self.audio.play('click')
+                            self._save_progress()
+                            break
             return
 
         if event.type == pygame.KEYDOWN and event.key == pygame.K_i:
@@ -558,11 +626,12 @@ class Game:
                 self._begin_adventure_intro()
                 return
             if event.key == pygame.K_RETURN and self.state == "choosing":
-                if len(self.seeds) == self.required_seeds():
-                    self.state = "playing"
+                self._start_battle()
             if self.state == "choosing" and event.key == pygame.K_a:
                 pool = self.available_plants()
                 self.chooser.select(pool[:C.MAX_SEEDS])
+            if self.state == 'choosing' and event.key == pygame.K_c:
+                self.chooser.select([])
             if self.state == "playing":
                 keys = (pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4,
                         pygame.K_5, pygame.K_6, pygame.K_7, pygame.K_8)
@@ -676,6 +745,7 @@ class Game:
                 self.sun += s.amount
                 s.alive = False
                 self.ui.emit((s.x, s.y), 'sun', s.amount)
+                self.audio.play('sun')
                 return
 
         # 2) A click on the card bar selects a plant.
@@ -703,6 +773,7 @@ class Game:
         self.sun -= cost
         self.cooldowns[self.selected] = C.PLANTS[self.selected]["recharge"]
         self.plants.append(PLANT_CLASSES[self.selected](col, row))
+        self.audio.play('plant')
         # Set mushroom sleep immediately, including the placement preview frame.
         self.plants[-1].update(0.0, self)
         self.ui.emit((self.plants[-1].x, self.plants[-1].baseline))
@@ -749,6 +820,15 @@ class Game:
     def required_seeds(self) -> int:
         return min(C.MAX_SEEDS, len(self.available_plants()))
 
+    def _start_battle(self):
+        if len(self.seeds) != self.required_seeds():
+            return
+        key = 'night' if self.level['bg'] else 'day'
+        self.last_loadouts[key] = list(self.seeds)
+        self._save_progress()
+        self.state = 'playing'
+        self.audio.play('start')
+
     def _chooser_rect(self, index: int) -> pygame.Rect:
         return packet_rect(C.SHOP_ORDER[index])
 
@@ -756,12 +836,15 @@ class Game:
         return bank_rect(index)
 
     def _on_choose_click(self, pos) -> None:
+        if pygame.Rect(339, 507, 105, 28).collidepoint(pos):
+            self.chooser.select([])
+            return
         if CHOOSER_BACK_RECT.collidepoint(pos):
             self.state = "levelselect"
             return
         # Early levels need every owned plant, up to the eight-slot capacity.
         if len(self.seeds) == self.required_seeds() and self._start_button_rect().collidepoint(pos):
-            self.state = "playing"
+            self._start_battle()
             return
         # Remove a card from the preview strip.
         for i in range(len(self.seeds)):
@@ -793,6 +876,8 @@ class Game:
 
     def _on_mode_click(self, pos) -> None:
         control = selector.control_at(pos)
+        if control is not None:
+            self.audio.play('click')
         if control == 0:
             self._begin_adventure_intro()
         elif control == 1:
@@ -854,6 +939,8 @@ class Game:
             for e in (self.plants + self.zombies + self.projectiles + self.suns
                       + self.explosions + self.effects):
                 e.draw(self.canvas)
+            for mower in self.mowers:
+                mower.draw(self.canvas)
             self.ui.draw_feedback()
             if self.frost_timer > 0:
                 frost = pygame.Surface((C.SCREEN_W, C.SCREEN_H), pygame.SRCALPHA)
@@ -861,6 +948,8 @@ class Game:
                 self.canvas.blit(frost, (0, 0))
             self._draw_shop()
             self._draw_hud()
+            if self.state in ('playing', 'paused'):
+                self.ui.draw_wave_warning()
             if self.state == "playing":
                 self.ui.draw_battle_info()
                 self.ui.draw_drag_cursor()
@@ -872,6 +961,14 @@ class Game:
 
     def _present(self) -> None:
         """Scale the fixed canvas into the (possibly fullscreen) window."""
+        if self.storage_issue:
+            self.ui.panel(pygame.Rect(8, 548, 784, 47))
+            label = '存档未正常保存' if savegame.last_error else '存档已从备份恢复'
+            self.ui.text(label + ' · 当前进度保留在内存中', (22, 555), 15,
+                         (155, 44, 28), center=False, bold=True)
+            self.ui.text('请检查存档目录权限，再点击右侧按钮', (22, 577), 12,
+                         (75, 57, 35), center=False)
+            self.ui.button(pygame.Rect(658, 554, 130, 34), '重试保存', size=17)
         rect = self.viewport()
         self.screen.fill((0, 0, 0))
         self.screen.blit(pygame.transform.smoothscale(self.canvas, rect.size), rect)

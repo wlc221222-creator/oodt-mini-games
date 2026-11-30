@@ -203,6 +203,7 @@ class Shooter(Plant):
         self.timer -= dt
         if self.timer <= 0:
             self.timer = self.FIRE_INTERVAL
+            game.audio.play('shoot', .12)
             for _ in range(self.SHOTS_PER_VOLLEY):
                 game.projectiles.append(self.make_projectile())
 
@@ -470,14 +471,17 @@ class Zombie(Entity):
             if self.eat_timer <= 0:
                 self.eat_timer = C.EAT_INTERVAL
                 self.target.take_damage(self.spec["damage"])
+                game.audio.play('bite', .18)
         else:
             state = "rage_walk" if self.kind == "newspaper" and self.paper_hp <= 0 else "walk"
             self.anim.set_frames(self._sets[state])
             self.x -= self.current_speed * dt
 
         if self.x < C.LAWN_X - 40:
-            game.on_zombie_reached_house()
-            self.alive = False
+            if game.on_zombie_reached_house(self.row):
+                self.start_dying()
+            else:
+                self.alive = False
         self.anim.update(dt)
 
     def draw(self, surface: pygame.Surface) -> None:
@@ -544,6 +548,7 @@ class Projectile(Entity):
         for z in game.zombies:
             if z.alive and not z.dying and z.row == self.row and abs(z.x - self.x) < 26:
                 z.take_damage(self.damage)
+                game.audio.play('hit', .1)
                 if self.slow:
                     z.apply_slow()
                 self.alive = False
@@ -608,8 +613,12 @@ class Explosion(Entity):
         self.radius = radius
         self.life = self.LIFE
         self.image = get_assets().misc("boom")
+        self.sound_played = False
 
     def update(self, dt: float, game: "Game") -> None:
+        if not self.sound_played:
+            game.audio.play('boom', .15)
+            self.sound_played = True
         self.life -= dt
         if self.life <= 0:
             self.alive = False

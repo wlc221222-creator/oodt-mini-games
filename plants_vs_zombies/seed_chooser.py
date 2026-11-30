@@ -78,6 +78,7 @@ class SeedChooser:
             duration = .15 if kind in old and kind in seeds else .25
             self.flights[kind] = Flight(start, pygame.Vector2(dst.topleft), self.age, duration)
         self.game.seeds = seeds
+        self.game.audio.play('click')
 
     def _packet(self, kind, dim=False):
         ui = self.game.ui
@@ -201,7 +202,10 @@ class SeedChooser:
             canvas.blit(art('SeedChooser_Button_Glow'), CHOOSER_START_RECT)
         ui.text('一起摇滚吧！', CHOOSER_START_RECT.center, 22,
                 (255, 220, 135) if ready else (153, 119, 93), outline=(67, 39, 24), bold=True)
-        ui.text(f"已选 {len(g.seeds)} / {required}　·　A 快速选满", (232, 521), 14, (222, 182, 128))
+        ui.text(f"已选 {len(g.seeds)} / {required} · A 选满", (164, 521), 14, (222, 182, 128))
+        ui.button(pygame.Rect(339, 507, 105, 28), '清空 C', size=15)
+        if not g.level['bg'] and any(C.PLANTS[k].get('mushroom') for k in g.seeds):
+            ui.text('白天：所选蘑菇会睡觉，无法发挥作用', (232, 490), 14, (255, 207, 109))
         for kind, flight in self.flights.items():
             canvas.blit(self._packet(kind), flight.position(self.age))
         if hovered and not self.flights:

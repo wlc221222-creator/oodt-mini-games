@@ -10,7 +10,9 @@ import save
 
 
 def main():
-    assert Path(save.default_save_path()).parent == Path(save.__file__).resolve().parent
+    source_target = save.default_save_path()
+    with patch.object(sys, 'frozen', True, create=True):
+        assert save.default_save_path() == source_target
     with tempfile.TemporaryDirectory(prefix="pvz_frozen_save_") as temp:
         with patch.object(sys, "frozen", True, create=True), patch.dict(os.environ, {"LOCALAPPDATA": temp}):
             target = Path(save.default_save_path())
@@ -19,7 +21,7 @@ def main():
                 progress = {"unlocked": 2, "plants": ["sunflower", "peashooter", "wallnut", "snowpea"]}
                 save.save(progress)
                 assert target.is_file() and save.load() == progress
-    print("PASS: source save location and persistent packaged save roundtrip")
+    print("PASS: shared source/EXE save location and persistent packaged save roundtrip")
 
 
 if __name__ == "__main__":

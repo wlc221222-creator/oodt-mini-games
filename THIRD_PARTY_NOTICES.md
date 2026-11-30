@@ -13,6 +13,15 @@
 
 - The seed chooser follows the eight-column cabinet and packet flight behavior of [SeedChooserScreen.cpp](https://github.com/Patoke/re-plants-vs-zombies/blob/main/Lawn/Widget/SeedChooserScreen.cpp). The seed bank, packet atlas, silhouettes, cabinet and buttons in `plants_vs_zombies/assets/graphics/Screen/SeedChooser/` are from [FregD156/PvZ_Assets, revision 8ba94e9](https://github.com/FregD156/PvZ_Assets/tree/8ba94e95cfe7d0de5682f8258d3b932dbdac885c/images). These original-game graphics belong to their respective rights holders.
 
+## Plants vs. Zombies music
+
+Original Plants vs. Zombies background music is credited to Laura Shigihara
+and the original game's rightsholders, including PopCap / Electronic Arts.
+The local OGG tracks were rendered from the user's installed `mainmusic.mo3`;
+scene orders follow the [PvZ-Portable music reference](https://github.com/wszqkzqk/PvZ-Portable/blob/main/src/Lawn/System/Music.cpp).
+The twelve project-created effect WAVs were not replaced. Details are in
+`plants_vs_zombies/assets/audio/README.md`.
+
 ## Carrot Fantasy / 保卫萝卜 graphics
 
 - Source mirror: [JezaChen/CarrotGuardGame](https://github.com/JezaChen/CarrotGuardGame/tree/478f66092f994b95408fa130e8b0418af4f9828f/Resources/Themes), a third-party cocos2d-x recreation.

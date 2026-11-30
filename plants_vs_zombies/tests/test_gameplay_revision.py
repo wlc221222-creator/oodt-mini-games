@@ -89,6 +89,8 @@ def main():
                         assert kind in C.ZOMBIES and delay >= 0 and 0 <= row < 5
                 g._load_wave(0)
                 g._update_waves(level['waves'][0][0][1])
+                assert g.wave_warning_timer > 0 and not g.zombies
+                g._update_waves(3.0)
                 z = g.zombies[0]
                 assert abs(z.speed - C.ZOMBIES[z.kind]['speed'] * level.get('speed_multiplier', 1)) < 1e-8
                 g.state = 'choosing'
