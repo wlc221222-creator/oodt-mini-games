@@ -251,9 +251,10 @@ class Threepeater(Shooter):
         self.timer -= dt
         if self.timer <= 0:
             self.timer = self.FIRE_INTERVAL
+            game.audio.play('shoot', .12)
             for r in rows:
                 game.projectiles.append(
-                    Projectile(self.x + 26, self.baseline - 46, C.PEA_DAMAGE,
+                    Projectile(self.x + 26, lane_baseline(r) - 46, C.PEA_DAMAGE,
                                "PeaNormal", r))
 
     def make_projectile(self) -> "Projectile":
