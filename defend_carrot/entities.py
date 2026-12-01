@@ -107,6 +107,7 @@ class Fruit(Entity):
         if self.timer <= 0:
             self.timer = self.interval
             self.fire(target, game)
+            game.audio.play('shot', 105)
             self.attack_animation.restart()
             self._attacking = True
 

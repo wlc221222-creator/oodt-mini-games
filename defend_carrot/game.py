@@ -16,6 +16,7 @@ import pygame
 
 import config as C
 import progress
+from audio import Audio
 from guide import FieldGuide
 from ui import GameUI, load_font
 from scenery import field_image
@@ -37,6 +38,7 @@ MONSTER_CLASSES = {
 class Game:
     def __init__(self) -> None:
         pygame.init()
+        self.audio = Audio()
         self.screen = pygame.display.set_mode((C.SCREEN_W, C.SCREEN_H))
         pygame.display.set_caption(C.TITLE)
         self.clock = pygame.time.Clock()
@@ -126,9 +128,14 @@ class Game:
         self.show_notice(f"有怪物突破防线！萝卜失去 {amount:g} 点生命")
         if not self.carrot.alive:
             self.state = "lost"
+            self.audio.play('lose')
+        else:
+            self.audio.play('leak')
 
     # ---------------------------------------------------------------- update
     def update(self, dt: float) -> None:
+        self.audio.update(self.state, C.LEVELS[self.level_index]['theme'],
+                          self.guide_open or self.level_select_open)
         self.ui.update(dt)
         if self.state != "playing" or self.guide_open or self.level_select_open:
             return
@@ -155,6 +162,7 @@ class Game:
         if self.wave_index >= len(waves):
             return
         self.wave_timer += dt
+        before_spawn = len(self.spawn_queue)
         pending = []
         for kind, delay in self.spawn_queue:
             if self.wave_timer >= delay:
@@ -162,6 +170,8 @@ class Game:
             else:
                 pending.append([kind, delay])
         self.spawn_queue = pending
+        if before_spawn == len(waves[self.wave_index]) and len(pending) < before_spawn:
+            self.audio.play('wave')
 
         if not self.spawn_queue:
             if self.wave_index + 1 < len(waves) and self.wave_timer >= waves[self.wave_index][-1][1] + C.WAVE_BREAK:
@@ -173,6 +183,7 @@ class Game:
         self._save_completion()
         if self.level_index + 1 < len(C.LEVELS):
             self.state = "levelclear"
+            self.audio.play('clear')
 
     def _save_completion(self):
         if self.level_saved:
@@ -205,6 +216,7 @@ class Game:
                     self.coins += e.reward
                     self.kills += 1
                     self.score += e.reward
+                    self.audio.play('coin', 120)
             setattr(self, name, [e for e in group if e.alive])
 
     def _check_victory(self) -> None:
@@ -215,6 +227,7 @@ class Game:
                 and not self.spawn_queue and not self.monsters):
             self.state = "won"
             self._save_completion()
+            self.audio.play('clear')
 
     def upgrade_tower(self):
         tower = self.inspected
@@ -229,6 +242,7 @@ class Game:
             return False
         self.coins -= cost
         tower.upgrade()
+        self.audio.play('upgrade')
         return True
 
     def sell_tower(self):
@@ -239,6 +253,7 @@ class Game:
         self.fruits.remove(tower)
         tower.alive = False
         self.inspected = None
+        self.audio.play('sell')
         return True
 
     # ----------------------------------------------------------------- input
@@ -355,11 +370,13 @@ class Game:
         reason = self.building_error(cell)
         if reason:
             self.show_notice(reason)
+            self.audio.play('invalid', 150)
             return
         col, row = cell
         cost = C.FRUITS[self.selected]["cost"]
         self.coins -= cost
         self.fruits.append(FRUIT_CLASSES[self.selected](col, row))
+        self.audio.play('build')
         self.notice_timer = 0.0
         self.selected = None
 
