@@ -12,9 +12,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import pygame
 from animation import Animation
 from art import (ASSET_DIR, WALK_FRAMES, ATTACK_FRAMES, MONSTER_ATLAS,
-                 atlas_data, atlas_frame, character_image)
+                 BATTLE_UI, TOWER_ATLASES, atlas_data, atlas_frame, character_image,
+                 tower_mount, tower_shop_icon)
 from entities import Apple, Orange, Melon, Slime, tile_center
-from game import Game, MONSTER_CLASSES
+from game import Game, FRUIT_CLASSES, MONSTER_CLASSES
 
 
 def pixels(image):
@@ -31,6 +32,22 @@ def main():
             data = (root / entry['local']).read_bytes()
             digest = hashlib.sha1(b'blob ' + str(len(data)).encode() + b'\0' + data).hexdigest()
             assert digest == entry['sha'], entry['local']
+
+        # Every price displayed beside a tower must have artwork, including disabled states.
+        for kind in TOWER_ATLASES:
+            for affordable in (True, False):
+                assert tower_shop_icon(kind, 52, affordable) is not None
+            tower = FRUIT_CLASSES[kind](0, 0)
+            for level in (1, 2, 3):
+                assert tower_mount(kind, level) is not None
+                assert atlas_frame(BATTLE_UI, f'sell_{tower.sell_value}.png') is not None
+                cost = tower.upgrade_cost
+                if cost is not None:
+                    for price in (cost, -cost):
+                        assert atlas_frame(BATTLE_UI, f'upgrade_{price}.png') is not None
+                    tower.upgrade()
+                else:
+                    assert atlas_frame(BATTLE_UI, 'upgrade_0_CN.png') is not None
 
         for kind, frames in {**WALK_FRAMES, **ATTACK_FRAMES}.items():
             images = [character_image(kind, 64, frame=frame) for frame in frames]

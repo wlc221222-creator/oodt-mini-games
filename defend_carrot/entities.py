@@ -15,7 +15,7 @@ from typing import List, Optional, TYPE_CHECKING
 import pygame
 
 import config as C
-from art import (fruit_image, character_image, sprite_image, TOWER_ATLASES,
+from art import (tower_mount, fruit_image, character_image, sprite_image, TOWER_ATLASES,
                  ATTACK_FRAMES, WALK_FRAMES, CARROT_FRAMES, CARROT_HEALTH_FRAMES)
 from animation import Animation
 
@@ -129,13 +129,16 @@ class Fruit(Entity):
             sprite = fruit_image(self.kind, C.TOWER_SPRITE_SIZE, self._hit_flash > 0)
         elif self.kind in ('apple', 'poison', 'rocket'):
             sprite = pygame.transform.rotate(sprite, self.aim_angle)
-        surface.blit(sprite, sprite.get_rect(center=(cx, cy)))
+        mount = tower_mount(self.kind, self.level)
+        # Sun's positive frame is its stand. Its face is the negative-numbered frame.
+        if self.kind == 'melon':
+            sprite, mount = mount, sprite
+        for layer in (mount, sprite):
+            surface.blit(layer, layer.get_rect(center=(cx, cy)))
         if self.kind == 'melon' and self._attacking:
             halo = character_image(self.kind, C.TOWER_SPRITE_SIZE + 44, frame=self.attack_animation.frame, level=self.level)
             if halo is not None:
                 surface.blit(halo, halo.get_rect(center=(cx, cy)))
-        for i in range(self.level):
-            pygame.draw.circle(surface, (255, 231, 101), (cx - 5 * (self.level - 1) + i * 10, cy + 23), 3)
         if self.hp < self.max_hp:
             w = 30
             x, y = cx - w // 2, cy - C.TOWER_SPRITE_SIZE // 2 - 4

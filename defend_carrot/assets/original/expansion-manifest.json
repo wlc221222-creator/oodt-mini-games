@@ -85,6 +85,30 @@
       "sha": "2e46510af8a155017c4427015bf24fcbf3567217",
       "size": 886,
       "local": "Themes/Theme3/BG1/BG-hd.plist"
+    },
+    {
+      "path": "Resources/Themes/Items/Items00-hd.png",
+      "sha": "8355ea68632c6ad581818f12661bb00175944547",
+      "size": 254768,
+      "local": "Themes/Items/Items00-hd.png"
+    },
+    {
+      "path": "Resources/Themes/Items/Items00-hd.plist",
+      "sha": "d974800e9bd25187dc7e137635b13563e05c3ff5",
+      "size": 6395,
+      "local": "Themes/Items/Items00-hd.plist"
+    },
+    {
+      "path": "Resources/Themes/Items/Items02-hd.png",
+      "sha": "a64f2ef85b4c49604d8ad64c3bbc83e2ba54a58a",
+      "size": 1542947,
+      "local": "Themes/Items/Items02-hd.png"
+    },
+    {
+      "path": "Resources/Themes/Items/Items02-hd.plist",
+      "sha": "5d577a9e760c6575658dc9f632a2f5573193d88d",
+      "size": 56066,
+      "local": "Themes/Items/Items02-hd.plist"
     }
   ]
 }

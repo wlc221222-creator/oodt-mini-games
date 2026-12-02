@@ -92,6 +92,7 @@ class Game:
             setattr(self, name, [])
         self.selected = None
         self.inspected = None
+        self.build_cell = None
         self.level_saved = False
         self.save_error = False
         self.notice = ""
@@ -318,7 +319,7 @@ class Game:
                 if idx < len(C.SHOP_ORDER):
                     kind = C.SHOP_ORDER[idx]
                     if kind in self.available_towers:
-                        self.selected, self.inspected = kind, None
+                        self.selected, self.inspected, self.build_cell = kind, None, None
                     else:
                         self.show_notice(f'第{C.FRUITS[kind]["unlock"]}关开放此塔')
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
@@ -351,7 +352,7 @@ class Game:
             self._on_click(event.pos)
         if (event.type == pygame.MOUSEBUTTONDOWN and event.button == 3
                 and self.state == "playing"):
-            self.selected = None
+            self.selected = self.inspected = self.build_cell = None
 
     def _on_click(self, pos) -> None:
         if self.state != "playing" or self.guide_open:
@@ -359,26 +360,41 @@ class Game:
         for i, kind in enumerate(C.SHOP_ORDER):
             if self._card_rect(i).collidepoint(pos):
                 if kind in self.available_towers:
-                    self.selected, self.inspected = kind, None
+                    self.selected, self.inspected, self.build_cell = kind, None, None
                 else:
                     self.show_notice(f'第{C.FRUITS[kind]["unlock"]}关开放此塔')
                 return
+        for action, rect in self.ui.field_actions():
+            if rect.collidepoint(pos):
+                if action == 'upgrade':
+                    self.upgrade_tower()
+                elif action == 'sell':
+                    self.sell_tower()
+                else:
+                    self._build_tower(action, self.build_cell)
+                return
         cell = self.field_cell(pos)
-        if self.selected is None:
-            self.inspected = self.fruit_at(*cell) if cell else None
+        if self.selected:
+            self._build_tower(self.selected, cell)
             return
-        reason = self.building_error(cell)
+        tower = self.fruit_at(*cell) if cell else None
+        self.inspected = None if tower is self.inspected else tower
+        if cell and cell != self.build_cell and self.can_build(*cell):
+            self.build_cell = cell
+        else:
+            self.build_cell = None
+
+    def _build_tower(self, kind, cell):
+        reason = self.building_error(cell, kind)
         if reason:
             self.show_notice(reason)
             self.audio.play('invalid', 150)
             return
-        col, row = cell
-        cost = C.FRUITS[self.selected]["cost"]
-        self.coins -= cost
-        self.fruits.append(FRUIT_CLASSES[self.selected](col, row))
+        self.fruits.append(FRUIT_CLASSES[kind](*cell))
+        self.coins -= C.FRUITS[kind]["cost"]
         self.audio.play('build')
         self.notice_timer = 0.0
-        self.selected = None
+        self.selected = self.build_cell = None
 
     def field_cell(self, pos):
         col = int(pos[0] // C.TILE)
@@ -387,12 +403,13 @@ class Game:
             return col, row
         return None
 
-    def building_error(self, cell):
+    def building_error(self, cell, kind=None):
+        kind = self.selected if kind is None else kind
         if cell is None:
             return "请在草地区域建造"
-        if self.selected not in C.FRUITS:
+        if kind not in C.FRUITS:
             return "请先选择下方的防御塔卡片"
-        if self.selected not in self.available_towers:
+        if kind not in self.available_towers:
             return "本关尚未开放该防御塔"
         if cell == self.carrot_tile:
             return "这里是萝卜的位置，不能建造"
@@ -400,7 +417,7 @@ class Game:
             return "怪物道路上不能建造"
         if self.fruit_at(*cell):
             return "这里已经有防御塔了"
-        shortfall = C.FRUITS[self.selected]['cost'] - self.coins
+        shortfall = C.FRUITS[kind]['cost'] - self.coins
         if shortfall > 0:
             return f"金币不足，还差 {shortfall}"
         return ""
@@ -432,6 +449,7 @@ class Game:
         self._draw_hud()
         self._draw_shop()
         if self.state == "playing" and not self.guide_open:
+            self.ui.draw_field_actions()
             self.ui.draw_battle_info()
         if self.state != "playing":
             self.ui.draw_overlay()
