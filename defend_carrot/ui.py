@@ -6,7 +6,8 @@ from functools import lru_cache
 import pygame
 
 import config as C
-from art import fruit_image, character_image, WALK_FRAMES, CARROT_FRAMES, CARROT_HEALTH_FRAMES
+from art import (BATTLE_UI, RANGE_ATLAS, CARROT_HEALTH_FRAMES, character_image,
+                 fruit_image, load_image, sprite_image, tower_shop_icon)
 from entities import tile_center
 from scenery import field_image
 from presentation import INK, PAPER, MUTED, GOLD, panel, button, scene, motes, leaves, star, lock
@@ -15,6 +16,7 @@ from presentation import INK, PAPER, MUTED, GOLD, panel, button, scene, motes, l
 def load_font(size):
     for path in (r'C:\Windows\Fonts\msyh.ttc', r'C:\Windows\Fonts\simhei.ttf',
                  '/System/Library/Fonts/PingFang.ttc',
+                 '/System/Library/Fonts/STHeiti Medium.ttc',
                  '/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc'):
         if os.path.exists(path):
             try:
@@ -36,10 +38,27 @@ def panel_background(size, dark=False):
     return image
 
 
+@lru_cache(maxsize=16)
+def menu_image(name, width):
+    image = load_image(f'original/MenuScene/{name}.png')
+    height = round(width * image.get_height() / image.get_width())
+    return pygame.transform.smoothscale(image, (width, height))
+
+
 class GameUI:
-    primary_rect = pygame.Rect(245, 365, 310, 48)
-    secondary_rect = pygame.Rect(245, 425, 310, 42)
-    level_button_rect = pygame.Rect(245, 480, 310, 40)
+    @property
+    def primary_rect(self):
+        if self.game.state == 'menu':
+            return pygame.Rect(256, 564, 288, 87)
+        return pygame.Rect(245, 365, 310, 48)
+
+    @property
+    def secondary_rect(self):
+        if self.game.state == 'menu':
+            return pygame.Rect(698, 22, 84, 84)
+        return pygame.Rect(245, 425, 310, 42)
+
+    level_button_rect = pygame.Rect(318, 666, 164, 40)
     pause_rect = pygame.Rect(520, C.HUD_H + C.FIELD_H + 4, 120, 28)
     speed_rect = pygame.Rect(650, C.HUD_H + C.FIELD_H + 40, 130, 28)
     upgrade_rect = pygame.Rect(520, C.HUD_H + C.FIELD_H + 128, 125, 32)
@@ -48,8 +67,8 @@ class GameUI:
 
     def __init__(self, game):
         self.game = game
-        self.fonts = {size: load_font(size) for size in (13, 15, 18, 22, 28, 32, 38, 60)}
-        for size in (28, 32, 38, 60):
+        self.fonts = {size: load_font(size) for size in (13, 15, 18, 22, 28, 32, 38)}
+        for size in (28, 32, 38):
             self.fonts[size].set_bold(True)
         self.time = 0.0
 
@@ -63,16 +82,6 @@ class GameUI:
 
     def button(self, rect, label, tone='green', enabled=True):
         button(self.game.screen, rect, label, self.fonts[15 if rect.h < 40 else 22], tone, enabled)
-
-    def heading(self, value, center):
-        glyph = self.fonts[60].render(value, True, (255, 221, 111))
-        outline = self.fonts[60].render(value, True, (255, 253, 220))
-        shadow = self.fonts[60].render(value, True, (65, 109, 61))
-        rect = glyph.get_rect(center=center)
-        for dx, dy in ((-3, 0), (3, 0), (0, -3), (0, 3), (-2, -2), (2, -2), (-2, 2), (2, 2)):
-            self.game.screen.blit(shadow, rect.move(dx, dy + 5))
-            self.game.screen.blit(outline, rect.move(dx, dy))
-        self.game.screen.blit(glyph, rect)
 
     def draw_shop(self):
         g = self.game
@@ -88,18 +97,13 @@ class GameUI:
             hovered = rect.collidepoint(pygame.mouse.get_pos())
             panel(g.screen, rect, color, GOLD if selected or hovered and opened else (153, 155, 109),
                   radius=8, shadow=2)
-            sprite = fruit_image(kind, 46)
-            if not affordable:
-                sprite = pygame.transform.grayscale(sprite)
-            g.screen.blit(sprite, sprite.get_rect(center=(rect.x + 23, rect.y + 30)))
-            for value, y in ((spec['label'], 3),
-                             (f"{spec['cost']}金币" if opened else f"第{spec['unlock']}关开放", 22),
-                             (spec['role'], 39)):
-                text = self.fonts[13].render(value, True, (44, 70, 40) if opened else (111, 114, 98))
-                g.screen.blit(text, (rect.x + 45, rect.y + y))
-            self.text(str(i + 1), (rect.x + 8, rect.y + 8), 13, (74, 104, 51))
-            if not opened:
-                lock(g.screen, (rect.x + 25, rect.y + 35), 16)
+            sprite = tower_shop_icon(kind, 46, affordable)
+            g.screen.blit(sprite, sprite.get_rect(center=(rect.x + 26, rect.centery)))
+            self.text(str(i + 1), (rect.x + 7, rect.y + 7), 13, INK)
+            detail = spec['role'] if opened else f'第{spec["unlock"]}关开放'
+            for value, y in ((spec['label'], 10), (detail, 31)):
+                text = self.fonts[13].render(value, True, INK if opened else MUTED)
+                g.screen.blit(text, (rect.x + 48, rect.y + y))
         self.button(self.speed_rect, f'速度 {g.speed_multiplier}倍 [Tab]')
         tower = g.inspected if g.inspected and g.inspected.alive else None
         if tower:
@@ -111,7 +115,7 @@ class GameUI:
             self.button(self.sell_rect, f'出售 {tower.sell_value}', 'cream')
         else:
             self.text(f'本关开放 {len(g.available_towers)} / 8 种塔', (580, base + 54), 13, (44, 70, 40))
-            self.text('点击场上防御塔，可升级或出售', (650, base + 99), 15, (64, 80, 46))
+            self.text('点空地建塔，点炮塔升级或出售', (650, base + 99), 15, (64, 80, 46))
             self.text(C.LEVELS[g.level_index]['hint'], (650, base + 132), 15, (120, 95, 37))
 
     def draw_hud(self):
@@ -144,6 +148,49 @@ class GameUI:
                 pygame.draw.line(g.screen, (255, 235, 174),
                                  (slot.x + 3, slot.y + 3), (slot.right - 4, slot.y + 3), 2)
 
+    def field_actions(self):
+        g = self.game
+        if g.selected or g.state != 'playing' or g.guide_open:
+            return []
+        if g.inspected and g.inspected.alive:
+            cell = g.inspected.col, g.inspected.row
+            actions = ['upgrade', 'sell']
+        elif g.build_cell:
+            cell = g.build_cell
+            actions = g.available_towers
+        else:
+            return []
+        x, y = tile_center(*cell)
+        width, height, gap = 52, 52, 2
+        cols = min(4, len(actions))
+        rows = (len(actions) + cols - 1) // cols
+        left = max(gap, min(x - (cols * (width + gap) - gap) // 2,
+                            C.FIELD_W - cols * (width + gap)))
+        top = y - C.TILE // 2 - rows * (height + gap)
+        if top < C.HUD_H + gap:
+            top = y + C.TILE // 2 + gap
+        return [(action, pygame.Rect(left + (i % cols) * (width + gap),
+                                     top + (i // cols) * (height + gap), width, height))
+                for i, action in enumerate(actions)]
+
+    def draw_field_actions(self):
+        g = self.game
+        for action, rect in self.field_actions():
+            size = min(rect.size)
+            if action == 'upgrade':
+                price = g.inspected.upgrade_cost
+                frame = 'upgrade_0_CN' if price is None else f'upgrade_{price if price <= g.coins else -price}'
+                image = sprite_image(BATTLE_UI, frame + '.png', size)
+            elif action == 'sell':
+                image = sprite_image(BATTLE_UI, f'sell_{g.inspected.sell_value}.png', size)
+            else:
+                image = tower_shop_icon(action, size, g.coins >= C.FRUITS[action]['cost'])
+            g.screen.blit(image, image.get_rect(center=rect.center))
+        if g.build_cell:
+            frame = f'select_0{1 + int(self.time * 8) % 4}.png'
+            marker = sprite_image(BATTLE_UI, frame, C.TILE)
+            g.screen.blit(marker, marker.get_rect(center=tile_center(*g.build_cell)))
+
     def draw_placement(self, pos=None):
         g = self.game
         cell = g.field_cell(pygame.mouse.get_pos() if pos is None else pos)
@@ -154,18 +201,16 @@ class GameUI:
             cell = tower.col, tower.row
         col, row = cell
         kind = g.selected or tower.kind
-        valid = not g.building_error(cell) if g.selected else True
-        color = (127, 235, 149) if valid else (255, 121, 101)
         x, y = tile_center(col, row)
         y -= C.HUD_H
         overlay = pygame.Surface((C.FIELD_W, C.FIELD_H), pygame.SRCALPHA)
         radius = round(C.FRUITS[kind]['rng'] * C.TILE if g.selected else tower.rng)
-        pygame.draw.circle(overlay, (*color, 32), (x, y), radius)
-        pygame.draw.circle(overlay, (*color, 170), (x, y), radius, 2)
+        ring = sprite_image(RANGE_ATLAS, 'range_200.png', 2 * radius)
+        overlay.blit(ring, ring.get_rect(center=(x, y)))
         rect = pygame.Rect(col * C.TILE, row * C.TILE, C.TILE, C.TILE)
-        pygame.draw.rect(overlay, (*color, 55), rect, border_radius=5)
-        pygame.draw.rect(overlay, (*color, 230), rect, 2, border_radius=5)
         if g.selected:
+            marker = 'forbidden.png' if g.building_error(cell) else 'select_01.png'
+            overlay.blit(sprite_image(BATTLE_UI, marker, C.TILE), rect)
             ghost = fruit_image(kind, C.TOWER_SPRITE_SIZE).copy()
             ghost.set_alpha(150)
             overlay.blit(ghost, ghost.get_rect(center=(x, y)))
@@ -191,52 +236,43 @@ class GameUI:
 
     def draw_menu(self):
         g = self.game
-        g.screen.blit(scene(), (0, 0))
-        motes(g.screen, self.time)
-        # Layered type and real character sprites form the home-screen sign.
-        self.heading('保卫萝卜', (400, 120))
-        panel(g.screen, (257, 173, 286, 34), (82, 132, 74), (68, 108, 59), radius=15, shadow=2)
-        self.text('经典防线  /  今天也要守护你', (400, 189), 15)
-        panel(g.screen, (195, 235, 410, 332), border=(173, 155, 93), radius=25, shadow=8)
-        leaves(g.screen, (209, 244), 35)
-        leaves(g.screen, (592, 550), 32)
-        self.text('小小萝卜，大大冒险', (400, 273), 28, INK)
-        unlocked = g.progress['unlocked']
-        completed = len(g.progress['best'])
-        self.text(f'已开放 {unlocked} / 8 关  ·  已守住 {completed} 关', (400, 313), 15, MUTED)
-        for i in range(8):
-            pygame.draw.circle(g.screen, (223, 173, 62) if str(i) in g.progress['best'] else
-                               (123, 166, 83) if i < unlocked else (205, 211, 172), (316 + i * 24, 337), 5)
-        self.button(self.primary_rect, f'开始第 {unlocked} 关冒险  [Enter]', 'orange')
-        self.button(self.secondary_rect, '防御塔与怪物图鉴  [I]')
-        self.button(self.level_button_rect, '选择关卡 / 重玩  [L]', 'cream')
-        self._menu_character('carrot', (117, 437), 235, 0)
-        self._menu_character('bat', (688, 343), 100, 1.5)
-        self._menu_character('slime', (685, 492), 105, 3)
-        self._menu_character('golem', (745, 546), 105, 4)
-        self.text('只有三滴血，也要全力守住！', (400, 603), 18, INK)
-        for i, kind in enumerate(C.SHOP_ORDER):
-            x = 169 + i * 66
-            pygame.draw.ellipse(g.screen, (125, 160, 77), (x - 24, 681, 48, 10))
-            sprite = fruit_image(kind, 55)
-            g.screen.blit(sprite, sprite.get_rect(center=(x, 655 + round(3 * math.sin(self.time * 2 + i)))))
-        self.text('天际云海  ·  绿色丛林  ·  金色沙海', (400, 718), 15, (66, 104, 57))
-        self.text('进度自动保存到本地  ·  Esc 退出', (400, 740), 13, (84, 115, 65))
-
-    def _menu_character(self, kind, center, size, phase):
         t = self.time
-        # A brief blink, separate from the carrot's in-battle health animation.
-        if kind == 'carrot':
-            blink = t % 4
-            frame = CARROT_FRAMES[min(3, int((blink - 3) * 8))] if blink >= 3 else CARROT_FRAMES[0]
-        else:
-            frames = WALK_FRAMES[kind]
-            frame = frames[int(t * 4 + phase) % len(frames)]
-        sprite = character_image(kind, size, frame=frame)
-        x, y = center
-        pygame.draw.ellipse(self.game.screen, (119, 157, 88), (x - size * .3, y + size * .37, size * .6, 12))
-        if sprite:
-            self.game.screen.blit(sprite, sprite.get_rect(center=(x, y + round(5 * math.sin(t * 2 + phase)))))
+
+        def layer(name, width, center, angle=0):
+            image = menu_image(name, width)
+            if angle:
+                image = pygame.transform.rotate(image, angle)
+            g.screen.blit(image, image.get_rect(center=center))
+
+        # Cover the taller play window while preserving the island and logo proportions.
+        layer('MainBG', round(C.SCREEN_H * 1.5), (400, C.SCREEN_H // 2))
+        layer('Cloud', 190, (round((t * 19 + 64) % 1040) - 100, 107))
+        layer('Cloud2', 77, (870 - round((t * 12 + 172) % 960), 152))
+        layer('FlyMonster', 127, (132, 184 + round(8 * math.sin(t * 2.5))))
+
+        sway = 3 * math.sin(t * 2)
+        layer('Leaf1', 107, (342, 211), sway)
+        layer('leaf2', 102, (459, 203), -sway)
+        layer('Leaf3', 110, (400, 186), sway)
+        layer('CarrotBody', 191, (399, 283))
+        layer('MainTitle', 450, (420, 384))
+
+        start = self.primary_rect
+        bright = start.collidepoint(pygame.mouse.get_pos())
+        layer('Btn_NormalModleLight' if bright else 'Btn_NormalModle', start.w, start.center)
+        layer('Btn_Help', 78, (self.secondary_rect.centerx, 52))
+        self.menu_caption('图鉴 [I]', (self.secondary_rect.centerx, 86), 15)
+        self.menu_caption(f'第 {g.progress["unlocked"]} 关  ·  Enter 开始', (400, 535), 18)
+        self.menu_caption('选择关卡 [L]  ›', self.level_button_rect.center, 22)
+
+    def menu_caption(self, value, center, size):
+        font = self.fonts[size]
+        ink = font.render(value, True, (21, 90, 130))
+        text = font.render(value, True, (255, 254, 237))
+        rect = text.get_rect(center=center)
+        for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 2)):
+            self.game.screen.blit(ink, rect.move(dx, dy))
+        self.game.screen.blit(text, rect)
 
     def draw_overlay(self):
         g = self.game

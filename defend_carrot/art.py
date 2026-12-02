@@ -17,6 +17,8 @@ TOWER_ATLASES = {
     'poison': 'Themes/Towers/TPin-hd', 'rocket': 'Themes/Towers/TRocket-hd',
     'snow': 'Themes/Towers/TSnow-hd',
 }
+BATTLE_UI = 'Themes/Items/Items02-hd'
+RANGE_ATLAS = 'Themes/Items/Items00-hd'
 MONSTER_ATLAS = 'Themes/Theme1/Items/Monsters01-hd'
 CARROT_ATLAS = 'Themes/Items/Items01-hd'
 WALK_FRAMES = {
@@ -117,6 +119,18 @@ def character_image(kind, size=40, flash=False, frame=None, flip=False, level=1)
     if kind in TOWER_ATLASES and level > 1:
         name = re.sub(r'1(\d)\.png$', lambda m: f'{level}{m[1]}.png', name)
     return sprite_image(base, name, size, flash, flip)
+
+
+def tower_shop_icon(kind, size, affordable):
+    prefix = IDLE_FRAMES[kind].removesuffix('11.png')
+    frame = f'{prefix}0{int(affordable)}.png'
+    return sprite_image(TOWER_ATLASES[kind], frame, size)
+
+
+def tower_mount(kind, level):
+    prefix = IDLE_FRAMES[kind].removesuffix('11.png')
+    frame = f'{prefix}-1{1 if kind == "apple" else level}.png'
+    return sprite_image(TOWER_ATLASES[kind], frame, C.TOWER_SPRITE_SIZE)
 
 
 def fruit_image(kind, size=40, flash=False):
