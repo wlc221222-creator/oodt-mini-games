@@ -52,6 +52,39 @@ def main():
             g.ui.draw_placement(tile_center(*cell))
             g.update(3)
             assert g.notice_timer == 0
+        g.reset(len(C.LEVELS) - 1)
+        field = pygame.Rect(0, C.HUD_H, C.FIELD_W, C.FIELD_H)
+        for col in range(C.GRID_COLS):
+            for row in range(C.GRID_ROWS):
+                if not g.can_build(col, row):
+                    continue
+                center = tile_center(col, row)
+                g._on_click(center)
+                actions = dict(g.ui.field_actions())
+                assert list(actions) == list(g.available_towers)
+                assert all(field.contains(rect) and not rect.collidepoint(center) for rect in actions.values())
+                g._on_click(center)
+                assert not g.ui.field_actions()
+
+        col, row = next((c, r) for c in range(C.GRID_COLS) for r in range(C.GRID_ROWS) if g.can_build(c, r))
+        center = tile_center(col, row)
+        g._on_click(center)
+        g.coins = 0
+        buy = dict(g.ui.field_actions())['apple']
+        g._on_click(buy.center)
+        assert not g.fruits and g.build_cell == (col, row)
+        g.coins = C.FRUITS['apple']['cost']
+        g._on_click(buy.center)
+        assert g.coins == 0 and len(g.fruits) == 1 and not g.ui.field_actions()
+        g._on_click(center)
+        tower = g.inspected
+        actions = dict(g.ui.field_actions())
+        g.coins = tower.upgrade_cost
+        g._on_click(actions['upgrade'].center)
+        assert tower.level == 2 and g.coins == 0
+        refund = tower.sell_value
+        g._on_click(actions['sell'].center)
+        assert not g.fruits and g.coins == refund and not g.ui.field_actions()
         print('PASS: eight-map previews, field bounds, path/goal/occupancy/coins feedback and purchase consistency')
     finally:
         pygame.quit()
