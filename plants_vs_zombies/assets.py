@@ -257,12 +257,14 @@ class Assets:
         self._misc["start_button"] = one(os.path.join(scr, "StartButton.png"))
         self._misc["adventure"] = one(os.path.join(scr, "Adventure_0.png"))
         self._misc["adventure_hover"] = one(os.path.join(scr, "Adventure_1.png"))
-        head = one(os.path.join(GFX_DIR, "Zombies", "NormalZombie",
-                                "ZombieHead", "ZombieHead_0.png"))
-        if head is not None:
-            head = _key_out_white(head) if not _has_alpha(head) else head
-            head = head.subsurface(head.get_bounding_rect()).copy()
-            self._misc["wave_head"] = pygame.transform.smoothscale(head, (34, 36))
+        # Keep the full silhouette and the authored motion in the transparent margins.
+        self.head_frames = []
+        for frame in self._frames(os.path.join(GFX_DIR, "Zombies", "NormalZombie"), "ZombieHead"):
+            bounds = frame.get_bounding_rect()
+            if bounds:
+                self.head_frames.append((frame.subsurface(bounds).copy(), bounds.center))
+        if self.head_frames:
+            self._misc["wave_head"] = pygame.transform.smoothscale(self.head_frames[0][0], (34, 36))
         flag = one(os.path.join(GFX_DIR, "Zombies", "FlagZombie",
                                 "FlagZombie", "FlagZombie_0.png"), (57, 1, 55, 30))
         if flag is not None:

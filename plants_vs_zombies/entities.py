@@ -386,7 +386,8 @@ class Zombie(Entity):
         self.anim = Anim(self._sets["walk"], self.WALK_INTERVAL)
         self.dying = False
         self._death_anim: Optional[Anim] = None
-        self._head_spawned = False
+        self._pending_head = None
+        self._death_offset = 0
 
     def take_damage(self, amount: float, boom: bool = False, bypass_paper: bool = False) -> None:
         if self.dying or not self.alive:
@@ -417,7 +418,11 @@ class Zombie(Entity):
         frames = self._sets["boom"] if boom else self._sets["die"]
         self._death_anim = Anim(frames, self.DIE_INTERVAL, loop=False)
         self.anim = self._death_anim
-        self._head_spawned = False
+        # The falling bodies have extra canvas space on the left. Keep the
+        # feet in place at the transition. BoomDie already has its own head.
+        if not boom:
+            self._death_offset = -20 if self.kind == "newspaper" else -46
+            self._pending_head = ZombieHead(self.x, self.y, self.kind)
 
     def apply_slow(self) -> None:
         # The newspaper shields its holder from the pea's chilling effect.
@@ -444,10 +449,10 @@ class Zombie(Entity):
 
         if self.dying:
             self._death_anim.update(dt)
-            # Pop the head off once, a little way into the animation.
-            if not self._head_spawned and self._death_anim.i >= 2:
-                self._head_spawned = True
-                game.effects.append(ZombieHead(self.x, self.y - 70))
+            # The very first falling frame is already headless.
+            if self._pending_head is not None:
+                game.effects.append(self._pending_head)
+                self._pending_head = None
             if self._death_anim.done:
                 self.alive = False
             return
@@ -496,7 +501,10 @@ class Zombie(Entity):
                 # pixels, producing the old white rectangle around the zombie.
                 image = image.copy()
                 image.fill((95, 95, 95), special_flags=pygame.BLEND_RGB_ADD)
-            blit_bottom(surface, image, self.x, self.y)
+            blit_bottom(surface, image, self.x + self._death_offset, self.y)
+        # A projectile may kill us after this tick's zombie update.
+        if self._pending_head is not None:
+            self._pending_head.draw(surface)
         if self.slow_timer > 0 and not self.dying:
             pygame.draw.circle(surface, (150, 220, 255),
                                (int(self.x), int(self.y) - 50), 32, 2)
@@ -640,49 +648,48 @@ class Explosion(Entity):
 
 
 class ZombieHead(Entity):
-    """A detached head that pops off a dying zombie and arcs to the ground.
+    """Play the detached head's rotation and bounce relative to the lawn."""
 
-    Purely cosmetic -- it never interacts with anything.
-    """
+    FRAME_TIME = 0.06
+    FADE_TIME = 0.22
 
-    LIFE = 0.9
-    GRAVITY = 900.0
-
-    def __init__(self, x: float, y: float) -> None:
-        super().__init__(x, y)
-        self.life = self.LIFE
-        self.vx = random.uniform(20, 70)
-        self.vy = random.uniform(-260, -170)
-        self.angle = 0.0
-        self.spin = random.uniform(-420, 420)
-        self.image = None
-        frames = get_assets().zombie("normal").get("body") or []
-        if frames:
-            # The head sits in the top portion of the full-body frame.
-            body = frames[0]
-            w, h = body.get_size()
-            head = body.subsurface(pygame.Rect(0, 0, w, max(1, h // 3))).copy()
-            self.image = head
+    def __init__(self, x: float, baseline: float, kind: str = "normal") -> None:
+        super().__init__(x, baseline)
+        self.frames = get_assets().head_frames
+        self.age = 0.0
+        self.duration = len(self.frames) * self.FRAME_TIME
+        self.alive = bool(self.frames)
+        self.start_x = x - (46 if kind == "newspaper" else 25)
+        # The seed bank covers the upper part of the first lane.
+        self.start_y = max(C.BAR_H + 30, baseline - (116 if kind == "newspaper" else 99))
 
     def update(self, dt: float, game: "Game") -> None:
-        self.life -= dt
-        self.vy += self.GRAVITY * dt
-        self.x += self.vx * dt
-        self.y += self.vy * dt
-        self.angle += self.spin * dt
-        if self.life <= 0 or self.y > C.LAWN_Y + C.LAWN_H + 40:
-            self.alive = False
+        self.age += dt
+        self.alive = bool(self.frames) and self.age < self.duration + self.FADE_TIME
 
     def draw(self, surface: pygame.Surface) -> None:
-        if self.image is None:
+        if not self.alive:
             return
-        img = self.image
-        if self.angle:
-            img = pygame.transform.rotate(img, self.angle)
-        alpha = 255 if self.life > 0.3 else int(255 * self.life / 0.3)
-        img = img.copy()
-        img.set_alpha(max(0, alpha))
-        surface.blit(img, img.get_rect(center=(int(self.x), int(self.y))))
+        last = len(self.frames) - 1
+        phase = min(self.age / self.FRAME_TIME, last)
+        index = int(phase)
+        image, center = self.frames[index]
+        next_center = self.frames[min(index + 1, last)][1]
+        pos = pygame.Vector2(center).lerp(next_center, phase - index)
+        # Match the taller head canvas to the body's neck and foot positions
+        # without scaling the artwork or letting the bounce cross into another lane.
+        first_x, first_y = self.frames[0][1]
+        end_y = self.frames[-1][1][1]
+        fall = (pos.y - first_y) / max(1, end_y - first_y)
+        x = self.start_x + pos.x - first_x
+        ground_y = self.y - self.frames[-1][0].get_height() / 2
+        y = self.start_y + fall * (ground_y - self.start_y)
+        rect = image.get_rect(center=(round(x), round(y)))
+        rect.clamp_ip(pygame.Rect(0, C.BAR_H, C.SCREEN_W, C.SCREEN_H - C.BAR_H))
+        if self.age > self.duration:
+            image = image.copy()
+            image.set_alpha(round(255 * (1 - (self.age - self.duration) / self.FADE_TIME)))
+        surface.blit(image, rect)
 
 
 class LaneFire(Entity):
